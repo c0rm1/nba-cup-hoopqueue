@@ -1,0 +1,61 @@
+# HoopQueue: async NBA model platform. `docker compose up --build`
+# Scale workers: `docker compose up --build --scale worker=3`
+x-svc: &svc
+  restart: unless-stopped
+  env_file: config.env
+  networks: [hoops]
+
+services:
+  rabbitmq:
+    image: rabbitmq:4.3.6-management-alpine
+    restart: unless-stopped
+    networks: [hoops]
+    ports: ["15672:15672"]           # management UI (guest/guest)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  model-runner:
+    <<: *svc
+    build: ./services/model_runner
+    ports: ["6004:6004"]
+
+  model-service:
+    <<: *svc
+    build: ./services/model_service
+    volumes: [model-data:/data]
+    ports: ["6002:6002"]
+
+  account-service:
+    <<: *svc
+    build: ./services/account_service
+    volumes: [account-data:/data]
+    ports: ["6001:6001"]
+
+  job-service:
+    <<: *svc
+    build: ./services/job_service
+    volumes: [job-data:/data]
+    ports: ["6003:6003"]
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+      account-service: {condition: service_started}
+      model-service: {condition: service_started}
+
+  worker:
+    <<: *svc
+    build: ./services/worker_service
+    volumes: [job-data:/data]        # shares the job DB with job-service (see README: trade-off)
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+      model-runner: {condition: service_started}
+
+networks:
+  hoops:
+
+volumes:
+  model-data:
+  account-data:
+  job-data:
