@@ -1,2 +1,5 @@
+# the services' own versions, so the tests run against what ships
+-r services/job_service/requirements.txt
+-r services/model_runner/requirements.txt
 pytest>=8
-requests>=2.31
+httpx2      # FastAPI's test client

@@ -54,7 +54,7 @@ docker compose up --build -d
 python smoke_test.py            # the full demo: register, run all three models, run out of credits, top up, double-tap, bad input
 python smoke_test.py --refund   # stops the model runner mid-flow, shows the refund, restarts it
 docker compose up -d --scale worker=3   # three consumers sharing the queue
-python -m pytest -q             # 18 unit/flow tests (no Docker needed)
+pip install -r requirements-dev.txt && python -m pytest -q   # 18 unit/flow tests (no Docker needed)
 ```
 
 ## Engineering decisions (and their trade-offs)
@@ -74,7 +74,7 @@ python -m pytest -q             # 18 unit/flow tests (no Docker needed)
 
 In order. Each one is finished when the line after "Done when" is true.
 
-- [ ] **Make the tests pass from a clean clone.** All 18 pass when Pydantic is installed and FastAPI isn't, because the tests then use a stand-in for it. `requirements-dev.txt` doesn't list Pydantic, so 5 fail on a fresh install. With the real FastAPI, 4 fail: they call the endpoint directly, so the idempotency key arrives as a `Header` object. *Done when* the tests go through FastAPI's test client, `pip install -r requirements-dev.txt && pytest -q` gives 18 passes, and GitHub Actions runs it on every push.
+- [ ] **Run the tests on every push** with GitHub Actions. *Done when* the badge is on this page and green.
 - [ ] **Rewrite the possession simulator in Rust.** The Monte Carlo is the slowest model, so it's the one worth moving. Keep the Python version as the reference. *Done when* both agree within simulation error on the same inputs, and the README has a timing table for each.
 - [ ] **Move the job store to Postgres.** job-service and the worker share one SQLite file, which only works on one host. *Done when* two workers on different hosts can finish jobs without losing or repeating one.
 - [ ] **Add metrics and a dashboard.** Expose queue depth, job time by model, failures and refunds to Prometheus, and chart them in Grafana. *Done when* stopping the model runner shows up on the dashboard and sets off an alert.
@@ -109,4 +109,4 @@ COMP30520 Cloud Computing: containers and Compose (Practicals 1–3), RabbitMQ (
 
 ## Testing note
 
-The model maths, storage, producer and consumer logic are unit-tested with fakes (18 tests). The full HTTP + RabbitMQ path is exercised by `smoke_test.py` against the real stack.
+The model maths, storage, producer and consumer logic are tested with a fake broker and fake neighbouring services (18 tests). Job submissions go through FastAPI itself, so headers and status codes are checked too. The full HTTP + RabbitMQ path is exercised by `smoke_test.py` against the real stack.

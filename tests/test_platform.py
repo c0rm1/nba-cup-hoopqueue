@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1] / "services"
 
@@ -154,44 +155,44 @@ def job(tmp_path, monkeypatch):
     return m, bank
 
 
+def submit(m, model="sim", key=None):
+    """POST /job over HTTP, so the header, the body and the status codes are all FastAPI's own."""
+    return TestClient(m.app).post("/job", json={"account_id": 1, "model": model, "inputs": {"margin": 2}},
+                                  headers={"Idempotency-Key": key} if key else {})
+
+
 def test_submit_publishes_persistent_message(job):
     m, bank = job
-    out = m.submit_job(m.JobRequest(account_id=1, model="sim", inputs={"margin": 2}))
-    assert out["status"] == "queued" and bank["credits"] == 2
+    r = submit(m)
+    assert r.status_code == 202 and r.json()["status"] == "queued" and bank["credits"] == 2
     key, msg, props = m.ch.published[0]
-    assert key == "job_queue" and msg["job_id"] == out["job_id"] and props["delivery_mode"] == 2
+    assert key == "job_queue" and msg["job_id"] == r.json()["job_id"] and props.delivery_mode == 2
 
 
 def test_no_publish_on_unknown_model_or_no_credits(job):
     m, bank = job
-    with pytest.raises(m.HTTPException) as e:
-        m.submit_job(m.JobRequest(account_id=1, model="nope", inputs={}))
-    assert e.value.status_code == 404
-    m.submit_job(m.JobRequest(account_id=1, model="sim", inputs={}))      # 5 -> 2
-    with pytest.raises(m.HTTPException) as e:
-        m.submit_job(m.JobRequest(account_id=1, model="sim", inputs={}))  # needs 3
-    assert e.value.status_code == 400 and len(m.ch.published) == 1
+    assert submit(m, model="nope").status_code == 404
+    assert submit(m).status_code == 202      # 5 -> 2
+    assert submit(m).status_code == 400      # needs 3
+    assert len(m.ch.published) == 1
 
 
 def test_reconnect_once_then_succeed(job):
     m, _ = job
     m.ch.fail_times = 1
-    m.submit_job(m.JobRequest(account_id=1, model="sim", inputs={}))
+    assert submit(m).status_code == 202
     assert len(m.ch.published) == 1
 
 
 def test_broker_down_refunds_and_503(job):
     m, bank = job
     m.ch.fail_times = 2
-    with pytest.raises(m.HTTPException) as e:
-        m.submit_job(m.JobRequest(account_id=1, model="sim", inputs={}))
-    assert e.value.status_code == 503 and bank["credits"] == 5
+    assert submit(m).status_code == 503 and bank["credits"] == 5
 
 
 def test_idempotency_key_charges_once(job):
     m, bank = job
-    a = m.submit_job(m.JobRequest(account_id=1, model="sim", inputs={}), idempotency_key="tap-1")
-    b = m.submit_job(m.JobRequest(account_id=1, model="sim", inputs={}), idempotency_key="tap-1")
+    a, b = submit(m, key="tap-1").json(), submit(m, key="tap-1").json()
     assert a["job_id"] == b["job_id"] and b["replayed"] and bank["credits"] == 2
 
 
