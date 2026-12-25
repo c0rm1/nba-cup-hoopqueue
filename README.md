@@ -70,6 +70,18 @@ python -m pytest -q             # 18 unit/flow tests (no Docker needed)
 - **Known trade-off: shared `job.db`.** job-service and worker share one SQLite file (WAL mode). That's fine for one host but not for a cluster. The production fix is Postgres, or giving the worker an API on the job service instead of the database.
 - **Consistency vs availability.** If account-service is down, job-service refuses jobs (502) rather than queueing unpaid work. It chooses consistency.
 
+## What's next
+
+In order. Each one is finished when the line after "Done when" is true.
+
+- [ ] **Make the tests pass from a clean clone.** All 18 pass when Pydantic is installed and FastAPI isn't, because the tests then use a stand-in for it. `requirements-dev.txt` doesn't list Pydantic, so 5 fail on a fresh install. With the real FastAPI, 4 fail: they call the endpoint directly, so the idempotency key arrives as a `Header` object. *Done when* the tests go through FastAPI's test client, `pip install -r requirements-dev.txt && pytest -q` gives 18 passes, and GitHub Actions runs it on every push.
+- [ ] **Rewrite the possession simulator in Rust.** The Monte Carlo is the slowest model, so it's the one worth moving. Keep the Python version as the reference. *Done when* both agree within simulation error on the same inputs, and the README has a timing table for each.
+- [ ] **Move the job store to Postgres.** job-service and the worker share one SQLite file, which only works on one host. *Done when* two workers on different hosts can finish jobs without losing or repeating one.
+- [ ] **Add metrics and a dashboard.** Expose queue depth, job time by model, failures and refunds to Prometheus, and chart them in Grafana. *Done when* stopping the model runner shows up on the dashboard and sets off an alert.
+- [ ] **Run it on Kubernetes.** Manifests with health checks, and workers that scale on queue depth. *Done when* a burst of jobs on a local cluster adds workers and then removes them.
+- [ ] **Load-test it.** *Done when* the README gives jobs per second and the 95th-percentile wait at 1, 3 and 10 workers.
+- [ ] Add a licence.
+
 ## Concept map: COMP30520 Project 2 ↔ HoopQueue
 
 Use this to study the patterns, then write your own module code. The function names differ on purpose.
